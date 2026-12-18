@@ -590,6 +590,17 @@ export function isBaremetalArchitecture(targetArchitecture: TargetArchitecture):
 }
 
 /**
+ * Short type names taken without a typedef, and the types they stand for: the parser reads each as
+ * that typedef unless the source declares the name itself, and the Verification Code program
+ * declares the ones its source uses (CCodeGenerator).
+ */
+export const SHORT_TYPE_NAMES: ReadonlyMap<string, string> = new Map([
+    ['u8', 'uint8_t'], ['u16', 'uint16_t'], ['u32', 'uint32_t'], ['u64', 'uint64_t'],
+    ['i8', 'int8_t'], ['i16', 'int16_t'], ['i32', 'int32_t'], ['i64', 'int64_t'],
+    ['f32', 'float'], ['float32', 'float'], ['f64', 'double'], ['float64', 'double'],
+]);
+
+/**
  * Get standard C type mappings for a given data model
  * Returns size and alignment for standard C types based on the selected data model
  */
@@ -606,34 +617,22 @@ export function getStandardTypeMap(dataModel: DataModel): Record<string, { size:
         'unsigned char': { size: 1, alignment: 1 },
         'int8_t': { size: 1, alignment: 1 },
         'uint8_t': { size: 1, alignment: 1 },
-        'u8': { size: 1, alignment: 1 },
-        'i8': { size: 1, alignment: 1 },
         'short': { size: model.dataTypes.shortSize, alignment: model.dataTypes.shortSize },
         'unsigned short': { size: model.dataTypes.shortSize, alignment: model.dataTypes.shortSize },
         'int16_t': { size: model.dataTypes.shortSize, alignment: model.dataTypes.shortSize },
         'uint16_t': { size: model.dataTypes.shortSize, alignment: model.dataTypes.shortSize },
-        'u16': { size: model.dataTypes.shortSize, alignment: model.dataTypes.shortSize },
-        'i16': { size: model.dataTypes.shortSize, alignment: model.dataTypes.shortSize },
         'int': { size: model.dataTypes.intSize, alignment: model.dataTypes.intSize },
         'unsigned int': { size: model.dataTypes.intSize, alignment: model.dataTypes.intSize },
         'int32_t': { size: 4, alignment: 4 },
         'uint32_t': { size: 4, alignment: 4 },
-        'u32': { size: 4, alignment: 4 },
-        'i32': { size: 4, alignment: 4 },
         'long': { size: model.dataTypes.longSize, alignment: model.dataTypes.longSize },
         'unsigned long': { size: model.dataTypes.longSize, alignment: model.dataTypes.longSize },
         'long long': { size: model.dataTypes.longLongSize, alignment: model.dataTypes.longLongSize },
         'unsigned long long': { size: model.dataTypes.longLongSize, alignment: model.dataTypes.longLongSize },
         'int64_t': { size: model.dataTypes.longLongSize, alignment: model.dataTypes.longLongSize },
         'uint64_t': { size: model.dataTypes.longLongSize, alignment: model.dataTypes.longLongSize },
-        'u64': { size: model.dataTypes.longLongSize, alignment: model.dataTypes.longLongSize },
-        'i64': { size: model.dataTypes.longLongSize, alignment: model.dataTypes.longLongSize },
         'float': { size: model.dataTypes.floatSize, alignment: model.dataTypes.floatSize },
-        'float32': { size: 4, alignment: 4 },
-        'f32': { size: 4, alignment: 4 },
         'double': { size: model.dataTypes.doubleSize, alignment: model.dataTypes.doubleSize },
-        'float64': { size: model.dataTypes.doubleSize, alignment: model.dataTypes.doubleSize },
-        'f64': { size: model.dataTypes.doubleSize, alignment: model.dataTypes.doubleSize },
         // As double unless the target sets its own (resolveArchitectureForSelection). SDCC has none:
         // it rejects `long` on a floating type.
         ...(dataModel !== 'SDCC' && { 'long double': { size: model.dataTypes.doubleSize, alignment: model.dataTypes.doubleSize } }),
@@ -677,45 +676,30 @@ export function resolveArchitectureForSelection(
     let defaultAlignment = baseArchitecture.defaultAlignment ?? pointerSize;
     let maxAlignment = baseArchitecture.maxAlignment;
     let dataTypes = baseArchitecture.dataTypes ? { ...baseArchitecture.dataTypes } : undefined;
-    let preferredAlignment: Record<string, number> | undefined;
+    let alignofUncapped: boolean | undefined;
 
     switch (targetArchitecture) {
         case 'intel-x86':
             defaultAlignment = 4;
-            maxAlignment = 8;
             if (osType === 'linux') {
-                // i386 SysV ABI-style defaults: 64-bit scalar types commonly align to 4.
-                const linuxX86Overrides = {
-                    'double': { name: 'double', size: 8, alignment: 4, category: 'primitive' as const },
-                    'long long': { name: 'long long', size: 8, alignment: 4, category: 'primitive' as const },
-                    'unsigned long long': { name: 'unsigned long long', size: 8, alignment: 4, category: 'primitive' as const },
-                    'int64_t': { name: 'int64_t', size: 8, alignment: 4, category: 'primitive' as const },
-                    'uint64_t': { name: 'uint64_t', size: 8, alignment: 4, category: 'primitive' as const },
-                    'float64': { name: 'float64', size: 8, alignment: 4, category: 'primitive' as const },
-                    'f64': { name: 'f64', size: 8, alignment: 4, category: 'primitive' as const },
+                // i386 SysV: no type aligns past 4 in a struct, so double, long long and every other
+                // 8-byte scalar sit at 4; long double is 12 bytes (i686-linux-gnu-gcc). GCC's
+                // __alignof__ still gives the 8-byte ones their own 8.
+                maxAlignment = 4;
+                alignofUncapped = true;
+                dataTypes = {
+                    ...(dataTypes ?? {}),
                     'long double': { name: 'long double', size: 12, alignment: 4, category: 'primitive' as const },
                 };
-                dataTypes = { ...(dataTypes ?? {}), ...linuxX86Overrides };
-                // GCC's __alignof__ still gives these their own 8 (measured with i686-linux-gnu-gcc).
-                preferredAlignment = { 'double': 8, 'long long': 8, 'unsigned long long': 8, 'int64_t': 8, 'uint64_t': 8 };
-            } else if (osType === 'windows') {
-                // Win32/MSVC-style defaults: keep 64-bit scalar alignment at 8.
-                const windowsX86Overrides = {
-                    'double': { name: 'double', size: 8, alignment: 8, category: 'primitive' as const },
-                    'long long': { name: 'long long', size: 8, alignment: 8, category: 'primitive' as const },
-                    'unsigned long long': { name: 'unsigned long long', size: 8, alignment: 8, category: 'primitive' as const },
-                    'int64_t': { name: 'int64_t', size: 8, alignment: 8, category: 'primitive' as const },
-                    'uint64_t': { name: 'uint64_t', size: 8, alignment: 8, category: 'primitive' as const },
-                    'float64': { name: 'float64', size: 8, alignment: 8, category: 'primitive' as const },
-                    'f64': { name: 'f64', size: 8, alignment: 8, category: 'primitive' as const },
-                    'long double': { name: 'long double', size: 8, alignment: 8, category: 'primitive' as const },
-                };
-                dataTypes = { ...(dataTypes ?? {}), ...windowsX86Overrides };
+            } else {
+                // MSVC: 8-byte scalars align to 8; long double is double.
+                maxAlignment = 8;
             }
             break;
         case 'intel-x64-amd':
             defaultAlignment = 8;
-            maxAlignment = 16;
+            // GCC: long double and __int128 align to 16. MSVC: nothing past 8 (long double is double).
+            maxAlignment = osType === 'windows' ? 8 : 16;
             if (osType === 'windows') {
                 dataTypes = {
                     ...(dataTypes ?? {}),
@@ -781,8 +765,9 @@ export function resolveArchitectureForSelection(
     }
 
     // GCC's __BIGGEST_ALIGNMENT__, measured with each target's gcc: 16 where SSE or a 16-byte long
-    // double needs it (above the largest scalar alignment on i386), 8 on ARM32 and MIPS, 1 on AVR.
-    const biggestAlignment = targetArchitecture === 'intel-x86' ? 16 : maxAlignment;
+    // double needs it (on x86 above the largest scalar alignment: i386, and MinGW's x86-64 gcc for
+    // Windows), 8 on ARM32 and MIPS, 1 on AVR.
+    const biggestAlignment = targetArchitecture === 'intel-x86' || targetArchitecture === 'intel-x64-amd' ? 16 : maxAlignment;
     // Plain char: unsigned on ARM, AArch64, RISC-V and PowerPC (their gcc) and on SDCC; signed on
     // x86 (gcc, MSVC), MIPS and AVR. Not measured for XC16 and Keil C51.
     const charSigned = dataModel === 'SDCC' ? false
@@ -825,7 +810,7 @@ export function resolveArchitectureForSelection(
         ...(charSigned !== undefined && { charSigned }),
         ...(wchar && { wcharSize: wchar.size, wcharSigned: wchar.signed }),
         ...((targetArchitecture === 'powerpc32' || targetArchitecture === 'mips32-be') && { endianness: 'big' as const }),
-        ...(preferredAlignment && { preferredAlignment }),
+        ...(alignofUncapped && { alignofUncapped }),
         ...bitfieldAndEnumRules(dataModel, targetArchitecture, osType),
         ...cppAbiFor(dataModel, osType),
     };

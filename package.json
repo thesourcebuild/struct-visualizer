@@ -1,6 +1,6 @@
 {
   "name": "struct-visualizer",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "private": true,
   "packageManager": "pnpm@12.13.0",
   "engines": {

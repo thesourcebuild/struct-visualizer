@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { allPlatformCombinations, analyzeStruct, getStandardTypeMap, resolvePlatform } from "@sp/core";
 import { runLint } from "@sp/engine";
 import { layoutToolDefinition } from "@sp/layout/definition";
 import { applyAllFixes, lint as lintLayout } from "@sp/layout/lint";
@@ -127,6 +128,24 @@ describe("struct-layout compute", () => {
     const current = table.rows.filter((r) => r.current);
     expect(current).toHaveLength(1);
     expect(current[0]!.options[OPTION_TARGET]).toBe("intel-x64-amd");
+  });
+
+  it("gives as Max alignment in Platform facts the largest alignment a member type gets, on every platform", () => {
+    for (const selection of allPlatformCombinations()) {
+      const { target, dataModel, os } = selection;
+      const spec = tool.createSpec({ [OPTION_TARGET]: target, [OPTION_DATA_MODEL]: dataModel, [OPTION_OS]: os });
+      const fact = tool.info!(spec).find((f) => f.label === "Max alignment")?.value;
+      const { architecture } = resolvePlatform(selection);
+      const types = [...Object.keys(getStandardTypeMap(dataModel)), ...Object.keys(architecture.dataTypes ?? {})].filter((t) => t !== "void" && t !== "enum");
+      // After a char, a member's offset is its alignment.
+      const largest = Math.max(
+        ...types.map((t) => {
+          const analysis = analyzeStruct(`struct S { char c; ${t} x; };`, selection);
+          return analysis.errors.length === 0 ? analysis.result!.members[1]!.offset : 0;
+        }),
+      );
+      expect(fact, `${target}/${dataModel}/${os}`).toBe(`${largest} bytes`);
+    }
   });
 });
 

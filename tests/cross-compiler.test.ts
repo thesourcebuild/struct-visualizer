@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { analyzeStruct, applyPacking, examples, packingSyntaxesFor, resolvePlatform } from "@sp/core";
+import { analyzeStruct, applyPacking, CCodeGenerator, examples, packingSyntaxesFor, resolvePlatform } from "@sp/core";
 import type { PackingSyntax, PlatformSelection } from "@sp/core";
 import { hasTool, msvc, readCoffSymbols, tool, vcvarsall } from "./support/compilers";
 import { References, useReferences } from "./support/references";
@@ -165,6 +165,18 @@ const CASES: Record<string, string> = {
   "_Alignof in array sizes": "struct S { char a[_Alignof(long long)]; char b[_Alignof(double)]; char c[_Alignof(void *)]; int d; };",
   "__alignof__ in array sizes":
     "struct T { double d; }; struct S { char a[__alignof__(long long)]; char b[__alignof__(double)]; char c[__alignof__(int64_t)]; char d[__alignof__(double[2])]; char e[__alignof__(struct T)]; int f; };",
+  "__alignof__ of complex types":
+    "struct S { char a[__alignof__(double _Complex)]; char b[__alignof__(long double _Complex)]; char c[_Alignof(double _Complex)]; char d[__alignof__(float _Complex)]; char z; };",
+  // Short type names without their typedefs, which the program declares (CCodeGenerator), in
+  // members, sizeof, _Alignof, casts, and a parameter list only (float32, u16).
+  "short type names":
+    "struct S { char a; u8 b; i16 c; u32 d; i64 e; char f; u64 g; f32 h; char i; f64 j; float64 k; i8 l; i32 m; void (*cb)(float32, u16 *); char p[sizeof(u64)]; char q[_Alignof(i64)]; char r[(u8)-1 == 255 ? 1 : 2]; char s[(i8)-1 < 0 ? 1 : 2]; char t[(int)(f64)2.5]; char z; };",
+  "short type names in __alignof__": "struct S { char a[__alignof__(u64)]; char b[__alignof__(f64)]; char c[__alignof__(i64[2])]; char d[__alignof__(u8)]; char z; };",
+  // A name the source declares is not the short type name.
+  "enum constant named like a short type name": "enum { u8 = 3 }; struct S { char a[u8]; char b[sizeof(u8)]; char z; };",
+  "typedef named like a short type name": "typedef unsigned char u64; struct S { char a; u64 b; char c[sizeof(u64)]; char z; };",
+  // A C tag is no type name, so u16 is still the short type name.
+  "struct tag named like a short type name": "struct u16 { char c[3]; }; struct S { u16 a; struct u16 b; char c[sizeof(u16)]; char z; };",
   "offsetof in array sizes":
     "struct T { char a; int b; short c[3]; union { long i; char u[6]; }; }; struct S { char x[offsetof(struct T, c[2])]; char y[offsetof(struct T, u[3])]; char z; };",
   "member address idioms":
@@ -324,8 +336,11 @@ const isBitfield = ([, width]: [string, number | undefined]) => width !== undefi
 function probeSource(i: number): string {
   const code = source(entries[i]!);
   const found = membersOf(code);
+  // The short type names it uses, declared as the Verification Code program declares them.
+  const { architecture, dataModel } = resolvePlatform(TARGETS[0]!.selection);
+  const declared = CCodeGenerator.shortTypeNameDeclarations(code, { architecture, dataModel, language: "c" });
   // No target lays it out: whether the compiler takes it is all there is to measure.
-  if (!found) return `${code}\nconst unsigned char sv_${i}[] = { 0xA5 };\n`;
+  if (!found) return `${declared}${code}\nconst unsigned char sv_${i}[] = { 0xA5 };\n`;
   const { kind, tag, members } = found;
   const t = `${kind} ${tag}`;
   const values = [`sizeof(${t})`, `_Alignof(${t})`, ...members.filter((m) => !isBitfield(m)).map(([m]) => `offsetof(${t}, ${m})`)];
@@ -334,6 +349,7 @@ function probeSource(i: number): string {
     "#include <stdint.h>",
     "#define LO(v) ((unsigned char)((v) & 0xff))",
     "#define HI(v) ((unsigned char)(((v) >> 8) & 0xff))",
+    ...(declared ? [declared] : []),
     code,
     `const unsigned char sv_${i}[] = { 0xA5, ${values.map((v) => `LO(${v}), HI(${v})`).join(", ")} };`,
     ...members.filter(isBitfield).map(([m]) => `const ${t} bi_${i}_${m} = { .${m} = -1 };`),

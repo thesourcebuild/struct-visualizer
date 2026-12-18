@@ -19,6 +19,7 @@ export class CCodeGenerator {
     // any class by its name.
     const typeRef = language === 'cpp' || def?.nameIsTypedef ? name : `${keyword} ${name}`;
     const prints = def ? this.generateOffsetPrints(def, typeRef, language) : '';
+    const shortNames = shortTypeNameDeclarations(parser);
 
     if (language === 'cpp') {
       const bases = def ? this.generateBasePrints(def) : '';
@@ -27,7 +28,7 @@ export class CCodeGenerator {
 #include <cstddef>
 #include <stdint.h>
 
-${structCode}
+${shortNames}${structCode}
 ${bases ? `\n// Storage for the base class offsets: static_cast to a non-virtual base is pointer arithmetic.\nalignas(${typeRef}) static unsigned char verify_storage[sizeof(${typeRef})];\n` : ''}
 int main() {
     std::cout << "Size of ${typeRef}: " << sizeof(${typeRef}) << " bytes\\n";
@@ -44,7 +45,7 @@ ${prints}
 #include <stddef.h>
 #include <stdint.h>
 
-${structCode}
+${shortNames}${structCode}
 
 int main(void) {
     printf("Size of ${typeRef}: %zu bytes\\n", sizeof(${typeRef}));
@@ -55,6 +56,17 @@ ${prints}
 
     return 0;
 }`;
+  }
+
+  /**
+   * The typedefs a compiler needs for the short type names `code` uses without declaring them
+   * (`typedef uint64_t u64;`), which the calculator reads as those typedefs: what the
+   * verification program declares before the source.
+   */
+  static shortTypeNameDeclarations(code: string, target: ParserTarget): string {
+    const parser = new StructParser(target);
+    parser.parse(code);
+    return shortTypeNameDeclarations(parser);
   }
 
   /**
@@ -221,6 +233,13 @@ interface RenderContext {
   /** Write the changed definitions as `<name>_optimized`, next to the originals. */
   rename: boolean;
   changed: (def: ParsedStruct) => boolean;
+}
+
+/** A typedef for each short type name the parsed source uses without declaring it, then a blank line. */
+function shortTypeNameDeclarations(parser: StructParser): string {
+  const used = [...parser.getShortTypeNamesUsed()];
+  if (used.length === 0) return '';
+  return `/* The short type names the source uses, as the typedefs they stand for. */\n${used.map(([name, type]) => `typedef ${type} ${name};\n`).join('')}\n`;
 }
 
 /**

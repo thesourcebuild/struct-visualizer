@@ -208,7 +208,10 @@ export interface Architecture {
   dataTypes?: Record<string, DataType>;
   pointerSize?: number;
   defaultAlignment?: number;
-  /** The largest alignment a type gets on its own; alignment requests may exceed it. */
+  /**
+   * The largest alignment any type gets as a member, and the cap on each type's own; alignment
+   * requests may exceed it.
+   */
   maxAlignment?: number;
   /**
    * GCC's __BIGGEST_ALIGNMENT__: what `__attribute__((aligned))` without an argument asks for.
@@ -242,11 +245,11 @@ export interface Architecture {
   /** Enums take the smallest integer type that holds their values (-fshort-enums; arm-none-eabi). */
   shortEnums?: boolean;
   /**
-   * GCC's `__alignof__` for scalar types aligned more on their own than as members: on i386
-   * SysV, 8-byte scalars are 8-aligned alone and 4-aligned in a struct, and `_Alignof` gives 4.
-   * Measured in tests/cross-compiler.test.ts.
+   * GCC's `__alignof__` of a scalar is its alignment before maxAlignment caps it: on i386 SysV,
+   * the 8-byte scalars (double, long long, double _Complex) are 8-aligned alone and 4-aligned in a
+   * struct, where `_Alignof` gives 4. Measured in tests/cross-compiler.test.ts.
    */
-  preferredAlignment?: Record<string, number>;
+  alignofUncapped?: boolean;
   /**
    * How C++ classes are laid out: the Itanium C++ ABI (GCC and Clang everywhere but Windows) or
    * MSVC's. Unset where the target's compiler has no C++ (SDCC, Keil C51, XC16).

@@ -15,7 +15,7 @@ import type {
 import type { DataModel } from '../abi/data-models';
 import { PaddingCalculator } from '../layout/padding-calculator';
 import { msInheritanceModel } from '../layout/cpp-layout';
-import { dataModels } from '../abi/data-models';
+import { dataModels, SHORT_TYPE_NAMES } from '../abi/data-models';
 import { ConstExprError, evaluateConstExpr, evaluateIntegerConstExpr, expressionType, integerType } from './const-expr';
 import type { ConstantValue, ConstExprContext, IntegerModel, IntType, ScalarType, TypeOracle } from './const-expr';
 import { packAt, preprocess } from './preprocess';
@@ -1379,6 +1379,8 @@ export class StructParser {
       case 'name': {
         const alias = this.typeAliases.get(base.name);
         if (alias) return { ...alias, dims: [...alias.dims] };
+        const short = this.shortTypeName(base.name);
+        if (short !== undefined) return { type: short, isPointer: false, dims: [], declaredType: base.name };
         const aligned = this.aliasAlignments.get(base.name);
         const typeAlignment = aligned !== undefined ? { typeAlignment: aligned } : {};
         // In C a tag is not a type name: `struct S` or a typedef is needed. C++ makes it one.
@@ -2045,10 +2047,23 @@ export class StructParser {
       v === 'typeof' || v === '__typeof__' || v === '__typeof' ||
       STANDARD_TYPEDEFS.has(v) ||
       (this.hasInt128 && INT128_TYPEDEFS.has(v)) ||
+      this.shortTypeName(v) !== undefined ||
       this.typeAliases.has(v) || this.structAliases.has(v) || this.enumAliases.has(v) ||
       // C++: a class or enum is a type name without its keyword; so is the type of nullptr.
       (this.isCpp && (this.structs.has(v) || this.unions.has(v) || this.enums.has(v) || v === 'nullptr_t' || v === 'decltype'))
     );
+  }
+
+  /**
+   * The type a short type name stands for (u64: uint64_t), unless the source declares the name as
+   * something else: a typedef, an enum constant, or in C++ a class or enum. A C tag does not, as a
+   * tag is no type name there.
+   */
+  private shortTypeName(name: string): string | undefined {
+    const type = SHORT_TYPE_NAMES.get(name);
+    if (type === undefined || this.typedefNames.has(name) || this.enumConstants.has(name)) return undefined;
+    if (this.isCpp && (this.structs.has(name) || this.unions.has(name) || this.enums.has(name))) return undefined;
+    return type;
   }
 
   /** A record or enum type that has no definition yet, which `sizeof` and friends cannot measure. */
@@ -2227,6 +2242,20 @@ export class StructParser {
   /** Scalar typedefs, e.g. `typedef unsigned int u32;` maps 'u32' to 'unsigned int'. */
   getTypeAliases(): ReadonlyMap<string, { type: string }> {
     return this.typeAliases;
+  }
+
+  /**
+   * The short type names the source uses without declaring them, and the types they stand for, in
+   * order of first use: anywhere in what the compiler sees, function parameter lists included.
+   */
+  getShortTypeNamesUsed(): ReadonlyMap<string, string> {
+    const used = new Map<string, string>();
+    for (const t of this.pre?.tokens ?? []) {
+      if (t.kind !== 'id' || used.has(t.value)) continue;
+      const type = this.shortTypeName(t.value);
+      if (type !== undefined) used.set(t.value, type);
+    }
+    return used;
   }
 
   private resolveEnumTypeByName(name: string): ParsedEnum | undefined {

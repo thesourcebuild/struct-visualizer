@@ -79,7 +79,7 @@ export function resolvePlatform(selection: PlatformSelection): ResolvedPlatform 
     dataModel,
     os,
     architectureId,
-    // Keep ABI overrides (e.g. i386 SysV 4-byte double alignment) alongside the enum override.
+    // Keep ABI overrides (e.g. i386 SysV's 12-byte long double) alongside the enum override.
     architecture: { ...resolved, dataTypes: { ...(resolved.dataTypes ?? {}), enum: enumType } },
     defaultEnumSize,
   };

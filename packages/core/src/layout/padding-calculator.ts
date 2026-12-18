@@ -524,8 +524,8 @@ export class PaddingCalculator {
   preferredAlignment(member: StructMember): number {
     if (member.typeAlignment !== undefined) return this.resolveAlignRequest(member.typeAlignment);
     const natural = this.measure(member).alignment;
-    if (member.isNested || member.enumType || member.type.includes('*')) return natural;
-    return this.architecture.preferredAlignment?.[this.normalizeType(member.type)] ?? natural;
+    if (!this.architecture.alignofUncapped || member.isNested || member.enumType || member.type.includes('*')) return natural;
+    return this.getTypeInfo(member.type, false).alignment;
   }
 
   /**
@@ -590,10 +590,11 @@ export class PaddingCalculator {
     return typeMap[normalizedType] || null;
   }
 
-  private getTypeInfo(type: string): { size: number; alignment: number } {
+  /** A type's size and alignment as a member; with `capped` false, its alignment before maxAlignment. */
+  private getTypeInfo(type: string, capped = true): { size: number; alignment: number } {
+    const maxAlign = capped ? this.architecture.maxAlignment ?? this.architecture.defaultAlignment : Infinity;
     // Pointers: aligned to their size, capped like every other type (1 on AVR and the 8051).
     if (type.includes('*')) {
-      const maxAlign = this.architecture.maxAlignment ?? this.architecture.defaultAlignment;
       return {
         size: this.architecture.pointerSize,
         alignment: Math.min(this.architecture.pointerSize, maxAlign),
@@ -606,7 +607,7 @@ export class PaddingCalculator {
     // A complex type is two of its real type, aligned as that type (GCC; measured on each target).
     const complex = /^(.+) _Complex$/.exec(normalizedType);
     if (complex) {
-      const real = this.getTypeInfo(complex[1]!);
+      const real = this.getTypeInfo(complex[1]!, capped);
       return { size: 2 * real.size, alignment: real.alignment };
     }
 
@@ -626,7 +627,6 @@ export class PaddingCalculator {
 
     if (typeInfo) {
       // Cap alignment by architecture's maxAlignment
-      const maxAlign = this.architecture.maxAlignment ?? this.architecture.defaultAlignment;
       const cappedAlignment = Math.min(typeInfo.alignment, maxAlign);
       return {
         size: typeInfo.size,

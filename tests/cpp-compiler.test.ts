@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { analyzeStruct, examples } from "@sp/core";
+import { analyzeStruct, CCodeGenerator, examples, resolvePlatform } from "@sp/core";
 import type { CalculationResult, PlatformSelection, SourceLanguage } from "@sp/core";
 import { hasTool, msvc, readCoffSymbols, tool, vcvarsall } from "./support/compilers";
 import { References, useReferences } from "./support/references";
@@ -160,6 +160,10 @@ const CASES: Record<string, string> = {
   "type alias of a class, as a base": "struct A { int a; char c; A(); }; using B = A; struct S : B { char d; };",
   "braced member initializers in a constructor": "struct S { int a; char b; S() : a{1}, b(2) {} };",
   "braced base initializer in a constructor": "struct A { int a; char c; A(int); }; struct S : A { char d; S() : A{1}, d{2} {} };",
+  // Short type names without their typedefs, which the program declares (CCodeGenerator); a class
+  // of that name is the class.
+  "short type names": "struct S { u8 a; i64 b; f64 c; char d[sizeof(u32)]; char e[alignof(i16)]; void (*cb)(float32); };",
+  "class named like a short type name": "struct u8 { int x; }; struct S { u8 a; char b[sizeof(u8)]; };",
   // Packing and alignment requests on classes.
   "pragma pack 1 with a base": "#pragma pack(push, 1)\nstruct A { char c; int i; };\nstruct S : A { char d; double e; };\n#pragma pack(pop)",
   "pragma pack 2 with a vptr": "#pragma pack(push, 2)\nstruct S { virtual void f(); char c; double d; };\n#pragma pack(pop)",
@@ -239,9 +243,13 @@ function classOf(entry: Entry): { name: string; members: string[] } {
 function probeSource(entry: Entry, i: number, target: Target): string {
   const { name, members } = classOf(entry);
   const values = [`sizeof(${name})`, `alignof(${name})`, ...(target.msvc ? [] : members.map((m) => `offsetof(${name}, ${m})`))];
+  // The short type names it uses, declared as the Verification Code program declares them.
+  const { architecture, dataModel } = resolvePlatform(target.selection);
+  const declared = CCodeGenerator.shortTypeNameDeclarations(entry.code, { architecture, dataModel, language: entry.language });
   return [
     "#include <stddef.h>",
     "#include <stdint.h>",
+    ...(declared ? [declared] : []),
     entry.code,
     "#define LO(v) (unsigned char)((v) & 0xff)",
     "#define HI(v) (unsigned char)(((v) >> 8) & 0xff)",

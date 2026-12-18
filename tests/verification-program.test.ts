@@ -66,6 +66,9 @@ const MORE: Array<Omit<Case, "mode">> = [
   { label: "_Alignas member", code: "struct S { char a; _Alignas(8) char b; };", language: "c" },
   { label: "packed enum", code: "enum __attribute__((packed)) E { A, B };\nstruct S { enum E e; char c; };", language: "c", gnu: true },
   { label: "typedefs", code: "typedef unsigned int u32x;\ntypedef char *str_t;\ntypedef int vec3[3];\ntypedef void (*cb_t)(int);\nstruct S { u32x a; char b; str_t s; vec3 v; cb_t cb; };", language: "c" },
+  // The program declares the short type names: without their typedefs it would not compile.
+  { label: "short type names", code: "struct S { u8 a; i64 b; u16 c; f64 d; f32 e; char f[sizeof(u32)]; void (*cb)(i8, u64 *); };", language: "c" },
+  { label: "C++: short type names", code: "struct S { u8 a; i64 b; f64 d; char f[sizeof(u32)]; };", language: "c++17" },
   { label: "anonymous typedef struct", code: "typedef struct { char c; double d; } Pair;", language: "c" },
   { label: "C11 anonymous union", code: "struct S { char tag; union { int i; double d; }; char t; };", language: "c" },
   { label: "conditional compilation", code: "#define WIDE 1\n#if WIDE\ntypedef long long word;\n#else\ntypedef int word;\n#endif\nstruct S { char c; word w; };", language: "c" },

@@ -4,6 +4,7 @@ import {
   getStandardTypeMap,
   getValidDataModelsForArchitecture,
   osTypes,
+  SHORT_TYPE_NAMES,
   targetArchitectureList,
 } from "@sp/core";
 import type { ToolResult, ToolTable } from "@sp/engine";
@@ -73,14 +74,13 @@ export function computeDataModels(spec: LayoutSpec): ToolResult {
       { key: "alignment", label: "Align", align: "right", mono: true },
     ],
     rows: Object.entries(TYPE_CATEGORIES).flatMap(([category, types]) =>
-      types
-        .filter((t) => typeMap[t])
-        .map((t) => ({
-          category,
-          type: t,
-          size: typeMap[t]!.size,
-          alignment: typeMap[t]!.alignment,
-        })),
+      types.flatMap((t) => {
+        // A short type name is the typedef it stands for: u64 (uint64_t).
+        const standard = SHORT_TYPE_NAMES.get(t);
+        const info = typeMap[standard ?? t];
+        if (!info) return [];
+        return [{ category, type: standard ? `${t} (${standard})` : t, size: info.size, alignment: info.alignment }];
+      }),
     ),
   };
 

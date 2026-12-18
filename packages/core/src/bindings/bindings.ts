@@ -205,8 +205,8 @@ function nameBinding(records: Record_[], root: Record_, language: BindingLanguag
 const addedName = (r: Record_, name: string, language: BindingLanguage) => claim(name, NAMES[language].field, r.fieldIds).written;
 
 /** C's signed and unsigned integer types, as the layout names them (after typedefs). */
-const SIGNED = new Set(['signed char', 'short', 'int', 'long', 'long long', 'int8_t', 'int16_t', 'int32_t', 'int64_t', 'i8', 'i16', 'i32', 'i64', 'intptr_t', 'ptrdiff_t', 'ssize_t']);
-const UNSIGNED = new Set(['unsigned char', 'unsigned short', 'unsigned int', 'unsigned long', 'unsigned long long', 'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t', 'u8', 'u16', 'u32', 'u64', 'uintptr_t', 'size_t', 'char8_t', 'char16_t', 'char32_t']);
+const SIGNED = new Set(['signed char', 'short', 'int', 'long', 'long long', 'int8_t', 'int16_t', 'int32_t', 'int64_t', 'intptr_t', 'ptrdiff_t', 'ssize_t']);
+const UNSIGNED = new Set(['unsigned char', 'unsigned short', 'unsigned int', 'unsigned long', 'unsigned long long', 'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t', 'uintptr_t', 'size_t', 'char8_t', 'char16_t', 'char32_t']);
 
 /** Builds the model of a laid-out record and the records it contains. */
 class ModelBuilder {
@@ -288,8 +288,8 @@ class ModelBuilder {
     if (m.type.includes('*') || m.functionPointer || m.reference || m.type === 'nullptr_t') return { kind: 'pointer', size, function: m.functionPointer === true };
     if (m.enumType) return { kind: 'int', size, signed: m.enumType.members.some((v) => (v.value ?? 0) < 0) };
     const type = m.type.replace(/\b(const|volatile)\b/g, '').replace(/\s+/g, ' ').trim();
-    if (['float', 'float32', 'f32'].includes(type) && size === 4) return { kind: 'float', size: 4 };
-    if (['double', 'float64', 'f64'].includes(type) && size === 8) return { kind: 'float', size: 8 };
+    if (type === 'float' && size === 4) return { kind: 'float', size: 4 };
+    if (type === 'double' && size === 8) return { kind: 'float', size: 8 };
     if (type === 'long double' && size === 8) return { kind: 'float', size: 8 };
     if (/\b(float|double|_Complex)\b/.test(type) || type === '__int128' || type === 'unsigned __int128') {
       this.notes.push(`'${m.name}' (${type}, ${size} bytes) has no fixed-size equivalent and is carried as ${size} bytes.`);
