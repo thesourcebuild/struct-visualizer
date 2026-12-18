@@ -121,7 +121,7 @@ The engines are tested against the real compilers, not against expected values w
 | All | `cross-language.test.ts` checks the ports of the C examples that promise C's layout against the C engine on x86-64 Linux: the 8 Go ports (size, alignment and offsets; Go has no bit-fields), the 8 `extern` Zig ports (size, alignment, offsets and bit positions, bit-fields included) and the 6 `repr(C)` Rust ports (size and alignment) |
 | Bindings | `bindings.test.ts` compiles every binding the Bindings tool writes, for every C example and its own cases on 13 targets, and reads its size and member offsets back in that language: Zig `comptime` checks with `zig build-obj` for each target, Rust `const` checks for each target triple (with core built from source on nightly for the tier-3 ones, MIPS and AVR), Go constant checks for each GOARCH, Python's `struct` and `ctypes`, and .NET's `Marshal.OffsetOf`. Each binding's own layout checks compile with it, and its round trip runs: in Python and C# for every target, in Rust, Zig and Go for this machine's own (and is compiled for the others where the toolchain can). Each also runs the way its usage says, as its user would: `rustc` and `zig run` on the file alone, `go test`, a new `dotnet` console project, `python` on the file. The Go files are as gofmt formats them |
 
-The cross-compiler tests find GCC and SDCC on the PATH, or in WSL on Windows, and MSVC with vswhere on Windows (CI runs those on a Windows runner). On Ubuntu:
+The cross-compiler tests find GCC and SDCC on the PATH, or in WSL on Windows, and MSVC with vswhere on Windows: the toolset the answers were recorded with, named in `tests/support/msvc-toolset` (14.44, Visual Studio 2022's; a newer Visual Studio has it as the MSVC v14.44 build tools component). CI runs those on a `windows-2022` runner. On Ubuntu:
 
 ```bash
 sudo apt install --no-install-recommends g++ gcc-i686-linux-gnu g++-i686-linux-gnu \
@@ -201,7 +201,7 @@ pnpm test           # vitest: engines, tools, registry, share links, compiler gr
 pnpm build          # typecheck + lint + static export to apps/web/out
 ```
 
-The compiler ground-truth tests use whichever of these are installed: `gcc`/`g++` and the cross compilers and SDCC (on the PATH or in WSL), MSVC (found with vswhere), `go`, `rustc`/`rustup` (and nightly with `rust-src` for the tier-3 targets), `zig` (0.17), `python` and `dotnet`. The rest are checked against the recorded answers. The full command list is in [docs/scripts.md](docs/scripts.md).
+The compiler ground-truth tests use whichever of these are installed: `gcc`/`g++` and the cross compilers and SDCC (on the PATH or in WSL), MSVC 14.44 (found with vswhere), `go`, `rustc`/`rustup` (and nightly with `rust-src` for the tier-3 targets), `zig` (0.17), `python` and `dotnet`. The rest are checked against the recorded answers. The full command list is in [docs/scripts.md](docs/scripts.md).
 
 ## Architecture
 

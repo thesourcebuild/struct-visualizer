@@ -84,9 +84,11 @@ jobs:
         run: pnpm --filter @sp/web build
 
   # The Windows targets model MSVC: their ground truth needs MSVC, which only Windows runners have.
+  # windows-2022's Visual Studio 2022 has the toolset the answers come from (tests/support/msvc-toolset);
+  # windows-latest moved to Visual Studio 2026, whose newer MSVC answers some cases differently.
   msvc:
     name: MSVC ground truth
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6

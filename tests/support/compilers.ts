@@ -1,7 +1,8 @@
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { MSVC_TOOLSET } from "./toolchains";
 
 /**
  * The real compilers the ground-truth tests check the engine against: GCC-family cross compilers
@@ -43,35 +44,51 @@ export async function tool(cmd: string, args: string[], cwd: string): Promise<st
   return stdout;
 }
 
-/** vcvarsall.bat of the newest Visual Studio with the C++ tools, found as Microsoft documents (vswhere). */
+/**
+ * vcvarsall.bat of a Visual Studio that has the MSVC toolset the answers were recorded with
+ * (MSVC_TOOLSET), found as Microsoft documents (vswhere); null when none has it.
+ */
 export const vcvarsall: string | null = (() => {
   if (process.platform !== "win32") return null;
   const vswhere = join(process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Microsoft Visual Studio", "Installer", "vswhere.exe");
   if (!existsSync(vswhere)) return null;
   try {
-    const path = execFileSync(vswhere, ["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"], { encoding: "utf8" }).trim();
-    const bat = join(path, "VC", "Auxiliary", "Build", "vcvarsall.bat");
-    return path && existsSync(bat) ? bat : null;
+    const paths = execFileSync(vswhere, ["-all", "-sort", "-products", "*", "-property", "installationPath"], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
+    for (const path of paths) {
+      const bat = join(path, "VC", "Auxiliary", "Build", "vcvarsall.bat");
+      const toolsets = join(path, "VC", "Tools", "MSVC");
+      if (existsSync(bat) && existsSync(toolsets) && readdirSync(toolsets).some((v) => v.startsWith(`${MSVC_TOOLSET}.`))) return bat;
+    }
+    return null;
   } catch {
     return null;
   }
 })();
 
-/** The environment vcvarsall sets up for `arch` (PATH to cl, INCLUDE, LIB), captured once. */
+/** Why the MSVC targets have no compiler here. */
+export const MSVC_MISSING = `no Visual Studio has the MSVC ${MSVC_TOOLSET} toolset the answers were recorded with (tests/support/msvc-toolset)`;
+
+/**
+ * The environment vcvarsall sets up for `arch` (PATH to cl, INCLUDE, LIB) with the MSVC_TOOLSET
+ * toolset, captured once.
+ */
 const msvcEnvironments = new Map<string, Promise<NodeJS.ProcessEnv>>();
 export function msvcEnvironment(arch: "x64" | "x86"): Promise<NodeJS.ProcessEnv> {
   let env = msvcEnvironments.get(arch);
   if (!env) {
     // cmd's own quoting: /s strips the outer quotes and leaves the rest as written.
-    const line = `"call "${vcvarsall}" ${arch} >nul && set"`;
-    env = run("cmd.exe", ["/d", "/s", "/c", line], { windowsVerbatimArguments: true, maxBuffer: 16 * 1024 * 1024 }).then(({ stdout }) =>
-      Object.fromEntries(
+    const line = `"call "${vcvarsall}" ${arch} -vcvars_ver=${MSVC_TOOLSET} >nul && set"`;
+    env = run("cmd.exe", ["/d", "/s", "/c", line], { windowsVerbatimArguments: true, maxBuffer: 16 * 1024 * 1024 }).then(({ stdout }) => {
+      const vars: NodeJS.ProcessEnv = Object.fromEntries(
         stdout.split(/\r?\n/).flatMap((l) => {
           const m = /^([^=]+)=(.*)$/.exec(l);
           return m ? [[m[1]!, m[2]!]] : [];
         }),
-      ),
-    );
+      );
+      const toolset = vars["VCToolsVersion"];
+      if (!toolset?.startsWith(`${MSVC_TOOLSET}.`)) throw new Error(`vcvarsall set up MSVC ${toolset ?? "(none)"}, not ${MSVC_TOOLSET}`);
+      return vars;
+    });
     msvcEnvironments.set(arch, env);
   }
   return env;
@@ -83,7 +100,7 @@ export function msvcEnvironment(arch: "x64" | "x86"): Promise<NodeJS.ProcessEnv>
  * diagnostics and /d1reportAllClassLayout's layouts on stdout.
  */
 export async function msvc(arch: "x64" | "x86", args: string[], cwd: string): Promise<{ code: number; output: string }> {
-  if (!vcvarsall) throw new Error("MSVC is not installed");
+  if (!vcvarsall) throw new Error(MSVC_MISSING);
   const env = await msvcEnvironment(arch);
   try {
     const { stdout, stderr } = await run("cl.exe", ["/nologo", ...args], { cwd, env, maxBuffer: 64 * 1024 * 1024 });

@@ -8,7 +8,7 @@ import { examples } from "@sp/core";
 import type { CalculationResult, SourceLanguage } from "@sp/core";
 import { layoutToolDefinition } from "@sp/layout/definition";
 import type { LayoutData } from "@sp/layout/compute";
-import { hasTool, msvc, tool, vcvarsall } from "./support/compilers";
+import { hasTool, msvc, MSVC_MISSING, tool, vcvarsall } from "./support/compilers";
 import { References, digest, useReferences } from "./support/references";
 import type { Answer } from "./support/references";
 
@@ -135,7 +135,7 @@ for (const target of TARGETS) {
   const installed = target.compiler === "msvc" ? vcvarsall !== null : hasTool("gcc") && hasTool("g++");
   if (!installed && (target.compiler === "msvc" ? requireMsvc : requireCompilers)) {
     it(`a compiler is installed for ${target.name}`, () => {
-      throw new Error(`no compiler for ${target.name}`);
+      throw new Error(target.compiler === "msvc" ? MSVC_MISSING : `no compiler for ${target.name}`);
     });
     continue;
   }

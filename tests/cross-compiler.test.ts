@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { analyzeStruct, applyPacking, CCodeGenerator, examples, packingSyntaxesFor, resolvePlatform } from "@sp/core";
 import type { PackingSyntax, PlatformSelection } from "@sp/core";
-import { hasTool, msvc, readCoffSymbols, tool, vcvarsall } from "./support/compilers";
+import { hasTool, msvc, MSVC_MISSING, readCoffSymbols, tool, vcvarsall } from "./support/compilers";
 import { References, useReferences } from "./support/references";
 import type { Answer } from "./support/references";
 
@@ -493,7 +493,7 @@ for (const target of TARGETS) {
   const installed = target.msvc ? vcvarsall !== null : hasTool(target.cc);
   if (!installed && (target.msvc ? requireMsvc : requireCompilers)) {
     it(`${target.cc} is installed for ${target.name}`, () => {
-      throw new Error(`${target.cc} not found, and ${target.msvc ? "SP_REQUIRE_MSVC" : "SP_REQUIRE_COMPILERS"} is set`);
+      throw new Error(target.msvc ? `${MSVC_MISSING}, and SP_REQUIRE_MSVC is set` : `${target.cc} not found, and SP_REQUIRE_COMPILERS is set`);
     });
     continue;
   }
